@@ -6,7 +6,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)
 ![k6](https://img.shields.io/badge/k6-load%20tested-violet)
 
-Aplicación de venta de ropa construida como proyecto de portafolio para demostrar habilidades de **QA Automation** en un entorno full-stack real con arquitectura de microservicios.
+Aplicación de venta de ropa construida como proyecto de portafolio para demostrar habilidades de **QA Automation** en un entorno full-stack reproducible, con un backend principal y un microservicio de autenticación.
 
 ---
 
@@ -22,7 +22,7 @@ Este proyecto demuestra experiencia práctica en:
 - Validación de integridad de datos mediante SQLite.
 - Desarrollo de pruebas con TypeScript strict mode.
 - Generación de reportes de ejecución con Allure y Playwright.
-- Arquitectura de microservicios (NestJS + Go).
+- Integración de un backend NestJS con un microservicio de autenticación en Go (verificada localmente).
 
 ---
 
@@ -37,6 +37,10 @@ Microservicio Auth Go (login, validación JWT)
       ↓
 SQLite
 ```
+> **Estado actual:** el backend Express fue el punto de partida y se migró a NestJS. Hoy conviven los dos:
+> - **Localmente**, los E2E se verificaron contra NestJS + el microservicio Go.
+> - **En CI**, los tests E2E y de API corren contra el backend Express. NestJS y el servicio Go aún no están en el pipeline.
+> - Unificar en un solo backend es el siguiente paso planificado.
 
 ## Stack tecnológico
 
@@ -155,13 +159,13 @@ Durante el desarrollo y la ejecución de las pruebas se identificaron y corrigie
 | BUG-003 | Interceptor 401 redirigía a `/` antes de que el mensaje de error fuera visible en el login | Playwright | Media | El interceptor ahora solo redirige cuando existe un token guardado (sesión expirada) | ✅ |
 | BUG-004 | El carrito no persistía al navegar entre páginas mediante `goto()` | Playwright | Alta | Se corrigió la navegación para usar la navbar en lugar de `goto()`, preservando el estado | ✅ |
 | BUG-005 | Selector de CVV ambiguo — `getByPlaceholder('123')` resolvía dos elementos | Playwright | Media | Selector actualizado a `getByRole('textbox', { name: 'CVV' })` con `htmlFor` en el label | ✅ |
-| BUG-006 | El checkout no era atómico — una falla en un `INSERT` podía dejar la orden parcialmente creada | Revisión de código | Alta | Se implementó `BEGIN / COMMIT / ROLLBACK` para garantizar integridad transaccional | ✅ |
+| BUG-006 | El checkout no era atómico — una falla en un `INSERT` podía dejar la orden parcialmente creada | Revisión de código | Alta | Se implementó `BEGIN / COMMIT / ROLLBACK` para garantizar integridad transaccional | Parcial: flujo exitoso verificado; falta test que fuerce el rollback |
 | BUG-007 | La API aceptaba `quantity` con valores negativos, decimales o cero sin error | Revisión de código | Media | Se agregaron validaciones explícitas: entero positivo mayor a 0 | ✅ |
 
 **Resumen:**
 - Defectos encontrados: 7
 - Defectos corregidos: 7
-- Defectos verificados por regresión: 7
+- Defectos verificados por regresión: 6 de 7 (BUG-006 pendiente de test de rollback)
 
 ---
 
@@ -181,11 +185,14 @@ Organizados con **Page Object Model (POM)** y selectores semánticos (`role`, `l
 # Seed de la base de datos
 cd apps/backend && pnpm seed
 
-# Terminal 1 — microservicio de auth
+# Terminal 1 — microservicio de auth (solo necesario con la Opción B, NestJS)
 cd apps/auth-service && DB_PATH=../backend/vestta.db ./auth-service
 
-# Terminal 2 — backend Express
+# Terminal 2 — backend (elige UNO)
+#   Opción A: Express (es el que usa CI)
 cd apps/backend && pnpm dev
+#   Opción B: NestJS (verificado localmente; requiere compilar antes con tsc)
+cd apps/nestjs-backend && ./node_modules/.bin/tsc && NODE_OPTIONS='--experimental-sqlite' node dist/main.js
 
 # Terminal 3 — frontend
 cd apps/frontend && pnpm dev
@@ -224,11 +231,11 @@ k6 run tests/k6/checkout.load.js
 
 | Endpoint | VUs | Duración | p(95) | Error rate | Umbral | Resultado |
 | --- | --- | --- | --- | --- | --- | --- |
-| `POST /auth/login` | 5 | 40s | 1.21s | 0% | < 2s | ✅ |
-| `GET /products` | 10 | 50s | 6.39ms | 0% | < 500ms | ✅ |
-| `POST /cart/checkout` | 3 | 40s | 221ms | 0% | < 3s | ✅ |
+| `POST /api/auth/login` | 5 | 40s | 1.21s | 0% | < 2s | ✅ |
+| `GET /api/products` | 10 | 50s | 6.39ms | 0% | < 500ms | ✅ |
+| `POST /api/cart/checkout` | 3 | 40s | 221ms | 0% | < 3s | ✅ |
 
-> Resultados obtenidos en entorno local. No representan la capacidad máxima de producción.
+> Resultados obtenidos en entorno local contra el backend Express, antes de integrar NestJS. No representan la capacidad máxima de producción. Pendiente repetir las mediciones contra NestJS.
 
 ---
 
